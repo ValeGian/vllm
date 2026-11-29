@@ -758,6 +758,16 @@ class FlashInferBackend(AttentionBackend):
         )
 
     @classmethod
+    def requires_kv_cache_zeroing(cls) -> bool:
+        # The TRTLLM-gen attention kernels (SM100 family) read every slot of a
+        # sequence's last KV page. Slots past seq_len get zero probability, but
+        # a NaN left in their V rows by the page's previous owner still turns
+        # the whole output NaN (flashinfer-ai/flashinfer#6246).
+        return current_platform.is_device_capability_family(
+            100
+        ) and supports_trtllm_attention(is_prefill=False)
+
+    @classmethod
     def supports_sliding_window(cls) -> bool:
         return True
 

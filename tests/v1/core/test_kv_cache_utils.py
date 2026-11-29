@@ -2008,6 +2008,43 @@ def test_generate_scheduler_kv_cache_config_keeps_zeroing(
     assert scheduler_config.needs_kv_cache_zeroing is needs_zeroing
 
 
+@pytest.mark.parametrize(
+    "zeroing_layer,needs_zeroing",
+    [(None, False), ("layer_1", True), ("layer_3", True)],
+)
+def test_backend_zeroing_requirement_enables_kv_cache_zeroing(
+    zeroing_layer, needs_zeroing
+):
+    """A uniform-precision cache is zeroed when any layer's attention backend
+    requires it, on every PP worker and in the scheduler projection."""
+    config = VllmConfig(model_config=ModelConfig(max_model_len=128))
+    config.cache_config.kv_cache_layout = "LBNHC"
+    layer_configs = [
+        {
+            "layer_0": full_layer(new_kv_cache_spec()),
+            "layer_1": sliding_window_layer(new_kv_cache_spec(), 32),
+        },
+        {
+            "layer_2": full_layer(new_kv_cache_spec()),
+            "layer_3": sliding_window_layer(new_kv_cache_spec(), 32),
+        },
+    ]
+    for worker in layer_configs:
+        if zeroing_layer in worker:
+            layer_config = worker[zeroing_layer]
+            worker[zeroing_layer] = replace(
+                layer_config, requires_kv_cache_zeroing=True
+            )
+            # The requirement never affects grouping.
+            assert worker[zeroing_layer] == layer_config
+    configs = get_kv_cache_configs(config, layer_configs, [2**20, 2**20])
+    scheduler_config = generate_scheduler_kv_cache_config(configs)
+    assert not any(cfg.has_mixed_precision_kv_cache for cfg in configs)
+    assert configs[0].needs_kv_cache_zeroing is needs_zeroing
+    assert configs[1].needs_kv_cache_zeroing is needs_zeroing
+    assert scheduler_config.needs_kv_cache_zeroing is needs_zeroing
+
+
 def test_resolve_dcp_kv_block_size_scales_only_sharded_groups():
     attention = AttentionSpec(
         block_size=16,

@@ -165,6 +165,17 @@ class AttentionBackend(ABC):
         return spec
 
     @classmethod
+    def requires_kv_cache_zeroing(cls) -> bool:
+        """Whether this backend's kernels need newly allocated KV cache blocks
+        to be zeroed before use.
+
+        True for kernels that read the unwritten slots of a sequence's last
+        block and only mask their scores: a non-finite value left there by the
+        block's previous owner still reaches the output (0 * NaN = NaN).
+        """
+        return False
+
+    @classmethod
     def get_preferred_block_size(cls, default_block_size: int) -> int:
         supported_sizes = cls.get_supported_kernel_block_sizes()
         if not supported_sizes:

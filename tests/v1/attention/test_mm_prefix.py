@@ -667,6 +667,61 @@ def test_composite_routes_queries_that_need_image_masking(
     assert requires_mm_prefix(common, unclamped_window=True) is unclamped_expected
 
 
+@pytest.mark.parametrize(
+    "general_requires,causal_requires",
+    [(False, False), (True, False), (False, True)],
+)
+def test_composite_requires_kv_cache_zeroing_if_either_child_does(
+    general_requires, causal_requires
+):
+    """A composite shares one KV cache, so it needs newly allocated blocks
+    zeroed whenever either child backend does."""
+    from vllm.v1.attention.backend import (
+        AttentionBackend,
+        AttentionImpl,
+        AttentionMetadataBuilder,
+    )
+    from vllm.v1.attention.backends.composite import (
+        MMPrefixAttentionRouting,
+        create_composite_attention_backend,
+    )
+
+    def child(name: str, requires: bool) -> type[AttentionBackend]:
+        class Child(AttentionBackend):
+            forward_includes_kv_cache_update = False
+
+            @staticmethod
+            def get_name():
+                return name
+
+            @staticmethod
+            def get_impl_cls():
+                return AttentionImpl
+
+            @staticmethod
+            def get_builder_cls():
+                return AttentionMetadataBuilder
+
+            @classmethod
+            def requires_kv_cache_zeroing(cls):
+                return requires
+
+        Child.__qualname__ = name
+        return Child
+
+    composite = create_composite_attention_backend(
+        child("General", general_requires),
+        child("Causal", causal_requires),
+        name="TestComposite",
+        backend_name="TEST_COMPOSITE",
+        module=__name__,
+        routing_policy=MMPrefixAttentionRouting,
+    )
+    assert composite.requires_kv_cache_zeroing() is (
+        general_requires or causal_requires
+    )
+
+
 @pytest.mark.skipif(not current_platform.is_cuda(), reason="CUDA attention kernels")
 @pytest.mark.parametrize("head_size", [256, 512])
 @pytest.mark.parametrize(
