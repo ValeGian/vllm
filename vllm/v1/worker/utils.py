@@ -499,12 +499,14 @@ def customize_attention_spec(
 def customize_layer_config(
     backend: type[AttentionBackend], layer_config: KVCacheLayerConfig, layer_name: str
 ) -> KVCacheLayerConfig:
-    """Apply `customize_attention_spec` to an attention layer's spec."""
+    """Apply `customize_attention_spec` to an attention layer's spec and record
+    whether its backend requires zeroing newly allocated blocks."""
     if not isinstance(layer_config.spec, AttentionSpec):
         return layer_config
     return replace(
         layer_config,
         spec=customize_attention_spec(backend, layer_config.spec, layer_name),
+        requires_kv_cache_zeroing=backend.requires_kv_cache_zeroing(),
     )
 
 

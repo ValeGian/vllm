@@ -1975,15 +1975,16 @@ def test_generate_scheduler_kv_cache_config():
 
 
 @pytest.mark.parametrize(
-    "first_dtype,second_dtype,needs_zeroing",
+    "first_dtype,second_dtype,backend_zeroing,needs_zeroing",
     [
-        (torch.float32, torch.float32, False),
-        (torch.float16, torch.float32, True),
-        (torch.float32, torch.float16, True),
+        (torch.float32, torch.float32, False, False),
+        (torch.float16, torch.float32, False, True),
+        (torch.float32, torch.float16, False, True),
+        (torch.float32, torch.float32, True, True),
     ],
 )
 def test_generate_scheduler_kv_cache_config_keeps_zeroing(
-    first_dtype, second_dtype, needs_zeroing
+    first_dtype, second_dtype, backend_zeroing, needs_zeroing
 ):
     """Scheduler projection and PP workers must agree on the zeroing contract."""
     config = VllmConfig(model_config=ModelConfig(max_model_len=128))
@@ -1997,7 +1998,10 @@ def test_generate_scheduler_kv_cache_config_keeps_zeroing(
             },
             {
                 "layer_2": full_layer(new_kv_cache_spec()),
-                "layer_3": full_layer(new_kv_cache_spec(dtype=second_dtype)),
+                "layer_3": replace(
+                    full_layer(new_kv_cache_spec(dtype=second_dtype)),
+                    requires_kv_cache_zeroing=backend_zeroing,
+                ),
             },
         ],
         [2**20, 2**20],

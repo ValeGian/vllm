@@ -664,6 +664,9 @@ class KVCacheLayerConfig:
     is_draft: bool = field(default=False, kw_only=True, compare=False)
     """Whether a draft model owns this layer; excluded from equality so it never
     affects grouping."""
+    requires_kv_cache_zeroing: bool = field(default=False, kw_only=True, compare=False)
+    """Whether this layer's attention backend requires newly allocated blocks to
+    be zeroed; excluded from equality so it never affects grouping."""
 
     @property
     def manager_cls(self) -> type[SingleTypeKVCacheManager]:
@@ -875,7 +878,9 @@ class KVCacheConfig:
     needs_kv_cache_zeroing: bool = field(init=False)
     """Whether newly allocated attention blocks must be zeroed before use.
 
-    Resolved across workers before scheduler projection and worker initialization.
+    Set when the cache has Mamba layers, mixed precision, or an attention backend
+    that requires it, and resolved across workers before scheduler projection and
+    worker initialization.
     """
 
     def __post_init__(self) -> None:

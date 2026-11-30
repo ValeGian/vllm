@@ -1474,7 +1474,13 @@ def get_kv_cache_configs(
         )
 
     # Every worker receives the scheduler's new_block_ids_to_zero.
-    needs_kv_cache_zeroing = any(cfg.needs_kv_cache_zeroing for cfg in kv_cache_configs)
+    needs_kv_cache_zeroing = any(
+        cfg.needs_kv_cache_zeroing for cfg in kv_cache_configs
+    ) or any(
+        layer_config.requires_kv_cache_zeroing
+        for layer_configs_one_worker in layer_configs
+        for layer_config in layer_configs_one_worker.values()
+    )
     for cfg in kv_cache_configs:
         cfg.needs_kv_cache_zeroing = needs_kv_cache_zeroing
 

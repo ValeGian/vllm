@@ -11,6 +11,7 @@ import torch
 from torch.nn.attention.flex_attention import create_block_mask, flex_attention
 
 from tests.kernels.attention.test_trtllm_kvfp8_dequant import make_random_kv_cache
+from tests.models.utils import check_logprobs_close
 from tests.v1.attention.test_attention_backends import create_and_prepopulate_kv_cache
 from tests.v1.attention.utils import (
     BatchSpec,
@@ -561,3 +562,34 @@ def test_trtllm_gen_draft_decode_metadata_tracks_in_place_seq_lens(
             assert torch.equal(value, expected), field.name
         else:
             assert value == expected, field.name
+
+
+def _fill_kv_cache_with_nan(worker) -> None:
+    # Block 0 is the null block, never allocated to requests. FP8 caches are
+    # stored as uint8, and 0xFF is NaN in both FP8 formats.
+    for cache in worker.model_runner.kv_caches:
+        cache[1:].fill_(0xFF if cache.dtype == torch.uint8 else float("nan"))
+
+
+@pytest.mark.parametrize("kv_cache_dtype", ["auto", "fp8"])
+def test_reused_kv_blocks_ignore_stale_nan(vllm_runner, enable_pickle, kv_cache_dtype):
+    """A NaN left in a freed KV block must not reach the request that reuses
+    it: TRTLLM-gen reads the unwritten slots of a sequence's last block."""
+    prompts = ["The capital of France is", "List three prime numbers:"]
+    with vllm_runner(
+        MODEL,
+        kv_cache_dtype=kv_cache_dtype,
+        enable_prefix_caching=False,
+        enforce_eager=True,
+        gpu_memory_utilization=0.3,
+        attention_config={"backend": "FLASHINFER"},
+    ) as llm:
+        clean = llm.generate_greedy_logprobs(prompts, 16, num_logprobs=5)
+        llm.collective_rpc(_fill_kv_cache_with_nan)
+        poisoned = llm.generate_greedy_logprobs(prompts, 16, num_logprobs=5)
+    check_logprobs_close(
+        outputs_0_lst=clean,
+        outputs_1_lst=poisoned,
+        name_0="clean",
+        name_1="poisoned",
+    )

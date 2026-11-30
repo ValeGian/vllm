@@ -758,6 +758,14 @@ class FlashInferBackend(AttentionBackend):
         )
 
     @classmethod
+    def requires_kv_cache_zeroing(cls) -> bool:
+        # TRTLLM-gen (SM100 family) multiplies the V rows past seq_len in the
+        # last page by zero weights (flashinfer-ai/flashinfer#6246).
+        return current_platform.is_device_capability_family(
+            100
+        ) and supports_trtllm_attention(is_prefill=False)
+
+    @classmethod
     def supports_sliding_window(cls) -> bool:
         return True
 

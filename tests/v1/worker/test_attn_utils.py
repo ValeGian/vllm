@@ -75,6 +75,7 @@ from vllm.v1.worker.utils import (
     allocate_kv_cache,
     copy_kv_cache_blocks_inplace,
     customize_attention_spec,
+    customize_layer_config,
     map_kv_caches_to_kernel_blocks,
     prepare_kernel_block_sizes,
 )
@@ -121,6 +122,7 @@ def test_get_kv_cache_layer_configs_resolves_hisparse_block_size(
             customize_spec=AttentionBackend.customize_spec,
             get_supported_kernel_block_sizes=lambda _=None, sizes=sizes: sizes,
             get_supported_kernel_block_sizes_for_layers=lambda *_, sizes=sizes: sizes,
+            requires_kv_cache_zeroing=AttentionBackend.requires_kv_cache_zeroing,
         )
         layers[name] = SimpleNamespace(
             get_kv_cache_config=lambda _, spec=specs[name]: full_layer(spec),
@@ -242,6 +244,7 @@ def test_get_kv_cache_layer_configs_tags_draft_layers(monkeypatch):
         customize_spec=AttentionBackend.customize_spec,
         get_supported_kernel_block_sizes=lambda _=None: [16],
         get_supported_kernel_block_sizes_for_layers=lambda *_: [16],
+        requires_kv_cache_zeroing=AttentionBackend.requires_kv_cache_zeroing,
     )
     layers = {
         name: SimpleNamespace(
@@ -257,6 +260,22 @@ def test_get_kv_cache_layer_configs_tags_draft_layers(monkeypatch):
 
     layer_configs = attn_utils.get_kv_cache_layer_configs(config)
     assert layer_configs["draft"].is_draft and not layer_configs["target"].is_draft
+
+
+@pytest.mark.parametrize("requires_zeroing", [False, True])
+def test_customize_layer_config_records_backend_zeroing(requires_zeroing):
+    """The engine core reads from the layer config whether to zero new blocks."""
+    from vllm.v1.attention.backends.triton_attn import TritonAttentionBackend
+
+    class Backend(TritonAttentionBackend):
+        @classmethod
+        def requires_kv_cache_zeroing(cls) -> bool:
+            return requires_zeroing
+
+    layer_config = customize_layer_config(
+        Backend, full_layer(new_kv_cache_spec()), "layer"
+    )
+    assert layer_config.requires_kv_cache_zeroing is requires_zeroing
 
 
 class _FakeMetadataBuilder:

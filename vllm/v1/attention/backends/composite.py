@@ -499,6 +499,13 @@ def create_composite_attention_backend(
             return general_spec
 
         @classmethod
+        def requires_kv_cache_zeroing(cls):
+            return (
+                general_backend.requires_kv_cache_zeroing()
+                or causal_backend.requires_kv_cache_zeroing()
+            )
+
+        @classmethod
         def supported_kv_cache_layouts(cls):
             return tuple(
                 get_supported_kv_cache_layouts((general_backend, causal_backend))

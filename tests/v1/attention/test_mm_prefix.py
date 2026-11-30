@@ -667,6 +667,36 @@ def test_composite_routes_queries_that_need_image_masking(
     assert requires_mm_prefix(common, unclamped_window=True) is unclamped_expected
 
 
+@pytest.mark.parametrize("zeroing_child", [None, 0, 1])
+def test_composite_requires_kv_cache_zeroing_if_either_child_does(zeroing_child):
+    """Both children read the shared KV cache."""
+    from vllm.v1.attention.backends.composite import (
+        MMPrefixAttentionRouting,
+        create_composite_attention_backend,
+    )
+    from vllm.v1.attention.backends.triton_attn import TritonAttentionBackend
+
+    class PlainBackend(TritonAttentionBackend):
+        pass
+
+    class ZeroingBackend(TritonAttentionBackend):
+        @classmethod
+        def requires_kv_cache_zeroing(cls) -> bool:
+            return True
+
+    children = [TritonAttentionBackend, PlainBackend]
+    if zeroing_child is not None:
+        children[zeroing_child] = ZeroingBackend
+    composite = create_composite_attention_backend(
+        *children,
+        name="ZeroingComposite",
+        backend_name="ZEROING_COMPOSITE",
+        module=__name__,
+        routing_policy=MMPrefixAttentionRouting,
+    )
+    assert composite.requires_kv_cache_zeroing() is (zeroing_child is not None)
+
+
 @pytest.mark.skipif(not current_platform.is_cuda(), reason="CUDA attention kernels")
 @pytest.mark.parametrize("head_size", [256, 512])
 @pytest.mark.parametrize(
