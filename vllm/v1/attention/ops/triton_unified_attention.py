@@ -531,6 +531,14 @@ def kernel_unified_attention(
     L = tl.full([BLOCK_M], 1.0, dtype=tl.float32)
     # acc : (BLOCK_M, HEAD_SIZE_PADDED)
     acc = tl.zeros([BLOCK_M, HEAD_SIZE_PADDED], dtype=tl.float32)
+    # Keep softmax weights representable when the P @ V dot uses FP8 tensor
+    # cores. The power-of-two scale is undone once, after the tile loop.
+    if Q.dtype == tl.float8e4nv:
+        p_scale = 256.0
+    elif Q.dtype.is_fp8():
+        p_scale = 128.0
+    else:
+        p_scale = 1.0
     score_scale = scale
     value_scale = 1.0
     if USE_FP8_Q_DESCALE:
@@ -745,15 +753,10 @@ def kernel_unified_attention(
             P_v = (P * v_token_head_scales[None, :]).to(V.dtype)
             acc += tl.dot(P_v, V)
         else:
-            # Keep softmax weights representable when the P @ V dot uses FP8
-            # tensor cores. Undo the power-of-two scale after the dot.
-            if V.dtype == tl.float8e4nv:
-                p_scale = 256.0
-            elif V.dtype.is_fp8():
-                p_scale = 128.0
-            else:
-                p_scale = 1.0
-            acc += tl.dot((P * p_scale).to(V.dtype), V) / p_scale
+            acc += tl.dot((P * p_scale).to(V.dtype), V)
+
+    if not USE_PER_TOKEN_HEAD_SCALES:
+        acc = acc / p_scale
 
     # ---- Epilogue ---------------------------------------------------------
     if IS_3D:
